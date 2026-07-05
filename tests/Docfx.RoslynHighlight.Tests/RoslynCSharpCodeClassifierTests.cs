@@ -69,6 +69,33 @@ public sealed class RoslynCSharpCodeClassifierTests
     }
 
     [Fact]
+    public async Task ClassifyAsync_AttachesDocumentationIdsToContextualMemberCalls()
+    {
+        using AdhocWorkspace workspace = new();
+        Project project = CreateProject(workspace);
+        using RoslynCSharpCodeClassifier classifier = new(workspace, project);
+        string source = """
+            var reader = new Sample.Reader();
+            var metadata = reader.Metadata;
+            var rowGroup = metadata.RowGroup(0);
+            var column = metadata.ColumnSchema(0);
+            """;
+
+        CSharpClassificationResult result = await classifier.ClassifyAsync(source);
+        string dump = DumpTokens(source, result);
+
+        Assert.True(
+            result.Tokens.Any(token => IsToken(source, token, "Metadata", "property-name", "P:Sample.Reader.Metadata")),
+            dump);
+        Assert.True(
+            result.Tokens.Any(token => IsToken(source, token, "RowGroup", "method-name", "M:Sample.Metadata.RowGroup(System.Int32)")),
+            dump);
+        Assert.True(
+            result.Tokens.Any(token => IsToken(source, token, "ColumnSchema", "method-name", "M:Sample.Metadata.ColumnSchema(System.Int32)")),
+            dump);
+    }
+
+    [Fact]
     public async Task ClassifyAsync_ClassifiesConstructorDeclarations()
     {
         using AdhocWorkspace workspace = new();
@@ -160,6 +187,26 @@ public sealed class RoslynCSharpCodeClassifierTests
             {
                 public T Value { get; }
             }
+
+            public sealed class Reader
+            {
+                public Metadata Metadata { get; } = new();
+            }
+
+            public sealed class Metadata
+            {
+                public RowGroupInfo RowGroup(int ordinal) => default;
+
+                public ColumnInfo ColumnSchema(int ordinal) => default;
+            }
+
+            public readonly struct RowGroupInfo
+            {
+            }
+
+            public readonly struct ColumnInfo
+            {
+            }
             """).Project;
     }
 
@@ -178,4 +225,8 @@ public sealed class RoslynCSharpCodeClassifierTests
         string documentationCommentId) =>
         IsToken(source, token, text, classification)
             && token.DocumentationCommentId == documentationCommentId;
+
+    static string DumpTokens(string source, CSharpClassificationResult result) =>
+        string.Join(Environment.NewLine, result.Tokens.Select(token =>
+            $"{source.Substring(token.Start, token.Length)} => {token.Classification} => {token.DocumentationCommentId}"));
 }

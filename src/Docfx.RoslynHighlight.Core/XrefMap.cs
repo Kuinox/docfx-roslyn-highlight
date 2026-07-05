@@ -7,19 +7,22 @@ public sealed class XrefMap
 {
     readonly Dictionary<string, XrefMapEntry> entriesByCommentId;
     readonly Dictionary<string, XrefMapEntry> entriesByUid;
+    readonly Dictionary<string, XrefMapEntry> entriesByHref;
     readonly Dictionary<string, XrefMapEntry> uniqueTypeEntriesByIdentifier;
 
     XrefMap(
         Dictionary<string, XrefMapEntry> entriesByCommentId,
         Dictionary<string, XrefMapEntry> entriesByUid,
+        Dictionary<string, XrefMapEntry> entriesByHref,
         Dictionary<string, XrefMapEntry> uniqueTypeEntriesByIdentifier)
     {
         this.entriesByCommentId = entriesByCommentId;
         this.entriesByUid = entriesByUid;
+        this.entriesByHref = entriesByHref;
         this.uniqueTypeEntriesByIdentifier = uniqueTypeEntriesByIdentifier;
     }
 
-    public static XrefMap Empty { get; } = new([], [], []);
+    public static XrefMap Empty { get; } = new([], [], [], []);
 
     public static async Task<XrefMap> LoadAsync(string? path, CancellationToken cancellationToken = default)
     {
@@ -39,6 +42,7 @@ public sealed class XrefMap
 
         Dictionary<string, XrefMapEntry> entriesByCommentId = new(StringComparer.Ordinal);
         Dictionary<string, XrefMapEntry> entriesByUid = new(StringComparer.Ordinal);
+        Dictionary<string, XrefMapEntry> entriesByHref = new(StringComparer.Ordinal);
         Dictionary<string, XrefMapEntry> uniqueTypeEntriesByIdentifier = new(StringComparer.Ordinal);
         HashSet<string> ambiguousTypeIdentifiers = new(StringComparer.Ordinal);
 
@@ -52,10 +56,11 @@ public sealed class XrefMap
             XrefMapEntry entry = new(reference.Uid, reference.Name, reference.CommentId, reference.Href);
             entriesByCommentId.TryAdd(reference.CommentId, entry);
             entriesByUid.TryAdd(reference.Uid, entry);
+            entriesByHref.TryAdd(reference.Href, entry);
             AddUniqueTypeEntry(uniqueTypeEntriesByIdentifier, ambiguousTypeIdentifiers, entry);
         }
 
-        return new XrefMap(entriesByCommentId, entriesByUid, uniqueTypeEntriesByIdentifier);
+        return new XrefMap(entriesByCommentId, entriesByUid, entriesByHref, uniqueTypeEntriesByIdentifier);
     }
 
     public bool TryGetHref(string documentationCommentId, out string href)
@@ -75,6 +80,9 @@ public sealed class XrefMap
 
     public bool TryGetEntryByUid(string uid, out XrefMapEntry entry) =>
         entriesByUid.TryGetValue(uid, out entry!);
+
+    public bool TryGetEntryByHref(string href, out XrefMapEntry entry) =>
+        entriesByHref.TryGetValue(href, out entry!);
 
     public bool TryGetUniqueTypeEntry(string identifier, out XrefMapEntry entry) =>
         uniqueTypeEntriesByIdentifier.TryGetValue(identifier, out entry!);

@@ -6,6 +6,8 @@ public sealed class FileHighlightResult
 
     public int ProcessedBlocks { get; set; }
 
+    public int ProcessedInlineCode { get; set; }
+
     public int SkippedBlocks { get; set; }
 
     public int FailedBlocks { get; set; }

@@ -26,5 +26,7 @@ public sealed class ClassifiedToken
 
     public string? Href { get; }
 
+    public ClassifiedToken WithStart(int start) => new(start, Length, Classification, DocumentationCommentId, Href);
+
     public ClassifiedToken WithHref(string href) => new(Start, Length, Classification, DocumentationCommentId, href);
 }

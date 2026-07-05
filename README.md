@@ -28,6 +28,8 @@ docfx-roslyn-highlight html --site docs/_site --project src/MyLibrary/MyLibrary.
 
 The command rewrites matching C# blocks in place. If DocFX produced an `xrefmap.yml`, documented project symbols are linked to their generated API reference pages. If a block cannot be classified, it is left unchanged and reported as a warning.
 
+On conceptual pages, earlier C# blocks on the same page are used as semantic context for later blocks. This lets progressive documentation examples keep setup code in one block while still highlighting and linking member calls in following blocks.
+
 ## CLI
 
 ```text
@@ -58,6 +60,8 @@ The v1 classifier supports C# code blocks marked with DocFX-style classes such a
 - `rh-comment`
 
 When a classified token maps to a DocFX xref entry, the token is rendered as a link with `rh-symbol` while keeping its semantic color class.
+
+Inline DocFX xref code such as ``[`MyType`](xref:My.Namespace.MyType)`` is also restyled with the same token classes after DocFX resolves it to HTML.
 
 ## Build
 

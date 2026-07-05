@@ -83,7 +83,7 @@ public sealed class DocfxHtmlHighlighter
                 });
             }
 
-            if (options.CssMode == CssMode.External && fileResult.ProcessedBlocks > 0)
+            if (options.CssMode == CssMode.External && (fileResult.ProcessedBlocks > 0 || fileResult.ProcessedInlineCode > 0))
                 wroteExternalCss = true;
         }
 
@@ -142,6 +142,7 @@ public sealed class DocfxHtmlHighlighter
         HtmlParser parser = new();
         IHtmlDocument document = await parser.ParseDocumentAsync(originalHtml, cancellationToken);
         IHtmlCollection<IElement> codeBlocks = document.QuerySelectorAll("pre code");
+        IHtmlCollection<IElement> inlineXrefCodes = document.QuerySelectorAll("a.xref > code");
 
         FileHighlightResult result = new()
         {
@@ -149,6 +150,8 @@ public sealed class DocfxHtmlHighlighter
         };
 
         bool processedAny = false;
+        bool usePageContext = ShouldUsePageContext(document);
+        string pageContext = "";
         int index = 0;
 
         foreach (IElement codeBlock in codeBlocks)
@@ -172,7 +175,11 @@ public sealed class DocfxHtmlHighlighter
             {
                 string source = codeBlock.TextContent;
                 XrefMapEntry? contextEntry = GetContextEntry(codeBlock, xrefMap);
-                CSharpClassificationResult classification = await classifier.ClassifyAsync(source, cancellationToken);
+                CSharpClassificationResult classification = await ClassifyAsync(
+                    classifier,
+                    usePageContext ? pageContext : "",
+                    source,
+                    cancellationToken);
                 IReadOnlyList<ClassifiedToken> tokens = ResolveTokenLinks(sitePath, filePath, source, classification.Tokens, xrefMap, contextEntry);
                 codeBlock.InnerHtml = SemanticHtmlRenderer.Render(source, tokens);
                 codeBlock.ClassList.Remove("hljs");
@@ -187,6 +194,9 @@ public sealed class DocfxHtmlHighlighter
                     Language = language,
                     Status = CodeBlockStatus.Processed
                 });
+
+                if (usePageContext)
+                    pageContext = AppendPageContext(pageContext, source);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -198,6 +208,15 @@ public sealed class DocfxHtmlHighlighter
                     Status = CodeBlockStatus.Failed,
                     Reason = ex.Message
                 });
+            }
+        }
+
+        foreach (IElement inlineCode in inlineXrefCodes)
+        {
+            if (TryHighlightInlineXrefCode(sitePath, filePath, inlineCode, xrefMap))
+            {
+                result.ProcessedInlineCode++;
+                processedAny = true;
             }
         }
 
@@ -214,6 +233,208 @@ public sealed class DocfxHtmlHighlighter
 
         return result;
     }
+
+    static bool ShouldUsePageContext(IHtmlDocument document) =>
+        !string.Equals(document.Body?.GetAttribute("data-yaml-mime"), "ManagedReference", StringComparison.OrdinalIgnoreCase);
+
+    static async Task<CSharpClassificationResult> ClassifyAsync(
+        ICSharpCodeClassifier classifier,
+        string context,
+        string source,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(context))
+            return await classifier.ClassifyAsync(source, cancellationToken);
+
+        string contextualSource = context + "\n" + source;
+        int sourceOffset = context.Length + 1;
+        CSharpClassificationResult result = await classifier.ClassifyAsync(contextualSource, cancellationToken);
+        List<ClassifiedToken> tokens = [];
+
+        foreach (ClassifiedToken token in result.Tokens)
+        {
+            if (token.Start < sourceOffset)
+                continue;
+
+            int start = token.Start - sourceOffset;
+
+            if (start < 0 || start + token.Length > source.Length)
+                continue;
+
+            tokens.Add(token.WithStart(start));
+        }
+
+        return new CSharpClassificationResult(tokens);
+    }
+
+    static string AppendPageContext(string context, string source) =>
+        string.IsNullOrWhiteSpace(context) ? source : context + "\n" + source;
+
+    static bool TryHighlightInlineXrefCode(string sitePath, string filePath, IElement inlineCode, XrefMap xrefMap)
+    {
+        IElement? anchor = inlineCode.ParentElement;
+
+        if (anchor is null)
+            return false;
+
+        string? href = anchor.GetAttribute("href");
+
+        if (string.IsNullOrWhiteSpace(href))
+            return false;
+
+        string siteRelativeHref = ToSiteRelativeHref(sitePath, filePath, href);
+
+        if (!xrefMap.TryGetEntryByHref(siteRelativeHref, out XrefMapEntry? entry))
+            return false;
+
+        string source = inlineCode.TextContent;
+        IReadOnlyList<ClassifiedToken> tokens = ClassifyInlineXrefCode(source, entry);
+
+        if (tokens.Count == 0)
+            return false;
+
+        inlineCode.InnerHtml = SemanticHtmlRenderer.Render(source, tokens);
+        inlineCode.ClassList.Add("rh-code");
+        inlineCode.SetAttribute("data-highlighted", "yes");
+        return true;
+    }
+
+    static IReadOnlyList<ClassifiedToken> ClassifyInlineXrefCode(string source, XrefMapEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+            return [];
+
+        List<ClassifiedToken> tokens = [];
+        int primaryIdentifierStart = GetPrimaryInlineIdentifierStart(source, entry);
+
+        for (int i = 0; i < source.Length;)
+        {
+            char character = source[i];
+
+            if (IsIdentifierStart(character))
+            {
+                int start = i++;
+
+                while (i < source.Length && IsIdentifierPart(source[i]))
+                    i++;
+
+                string text = source[start..i];
+                tokens.Add(new ClassifiedToken(start, i - start, GetInlineIdentifierClassification(entry, start, primaryIdentifierStart, text)));
+                continue;
+            }
+
+            if (IsInlinePunctuation(character))
+                tokens.Add(new ClassifiedToken(i, 1, "punctuation"));
+            else if (IsInlineOperator(character))
+                tokens.Add(new ClassifiedToken(i, 1, "operator"));
+
+            i++;
+        }
+
+        return tokens;
+    }
+
+    static int GetPrimaryInlineIdentifierStart(string source, XrefMapEntry entry)
+    {
+        if (IsCallableEntry(entry))
+        {
+            int parenthesisIndex = source.IndexOf('(', StringComparison.Ordinal);
+            int end = parenthesisIndex >= 0 ? parenthesisIndex - 1 : source.Length - 1;
+            return FindIdentifierStartBefore(source, end);
+        }
+
+        if (IsMemberEntry(entry))
+            return FindIdentifierStartBefore(source, source.Length - 1);
+
+        int lastIdentifierStart = FindIdentifierStartBefore(source, source.Length - 1);
+        return lastIdentifierStart >= 0 ? lastIdentifierStart : 0;
+    }
+
+    static int FindIdentifierStartBefore(string source, int index)
+    {
+        for (int i = Math.Min(index, source.Length - 1); i >= 0; i--)
+        {
+            if (!IsIdentifierPart(source[i]))
+                continue;
+
+            while (i > 0 && IsIdentifierPart(source[i - 1]))
+                i--;
+
+            return i;
+        }
+
+        return -1;
+    }
+
+    static string GetInlineIdentifierClassification(XrefMapEntry entry, int start, int primaryIdentifierStart, string text)
+    {
+        if (IsCSharpKeyword(text))
+            return "keyword";
+
+        if (start != primaryIdentifierStart)
+            return entry.CommentId.StartsWith("N:", StringComparison.Ordinal) ? "namespace-name" : "type-name";
+
+        if (entry.CommentId.StartsWith("T:", StringComparison.Ordinal))
+            return "type-name";
+
+        if (entry.CommentId.StartsWith("N:", StringComparison.Ordinal))
+            return "namespace-name";
+
+        if (entry.CommentId.StartsWith("M:", StringComparison.Ordinal) || entry.CommentId.StartsWith("Overload:", StringComparison.Ordinal))
+            return "method-name";
+
+        if (entry.CommentId.StartsWith("P:", StringComparison.Ordinal))
+            return "property-name";
+
+        if (entry.CommentId.StartsWith("F:", StringComparison.Ordinal))
+            return "field-name";
+
+        if (entry.CommentId.StartsWith("E:", StringComparison.Ordinal))
+            return "event-name";
+
+        return "identifier";
+    }
+
+    static bool IsCallableEntry(XrefMapEntry entry) =>
+        entry.CommentId.StartsWith("M:", StringComparison.Ordinal)
+            || entry.CommentId.StartsWith("Overload:", StringComparison.Ordinal);
+
+    static bool IsMemberEntry(XrefMapEntry entry) =>
+        entry.CommentId.StartsWith("P:", StringComparison.Ordinal)
+            || entry.CommentId.StartsWith("F:", StringComparison.Ordinal)
+            || entry.CommentId.StartsWith("E:", StringComparison.Ordinal);
+
+    static bool IsIdentifierStart(char character) =>
+        character == '_' || char.IsLetter(character);
+
+    static bool IsIdentifierPart(char character) =>
+        character == '_' || char.IsLetterOrDigit(character);
+
+    static bool IsInlinePunctuation(char character) =>
+        "()[],.<>".Contains(character, StringComparison.Ordinal);
+
+    static bool IsInlineOperator(char character) =>
+        "?*&".Contains(character, StringComparison.Ordinal);
+
+    static bool IsCSharpKeyword(string text) =>
+        text is "bool"
+            or "byte"
+            or "char"
+            or "decimal"
+            or "double"
+            or "float"
+            or "int"
+            or "long"
+            or "nint"
+            or "nuint"
+            or "object"
+            or "sbyte"
+            or "short"
+            or "string"
+            or "uint"
+            or "ulong"
+            or "ushort"
+            or "void";
 
     static IReadOnlyList<ClassifiedToken> ResolveTokenLinks(
         string sitePath,
@@ -395,6 +616,33 @@ public sealed class DocfxHtmlHighlighter
         string sourceDirectory = Path.GetDirectoryName(filePath)!;
         string relativePath = Path.GetRelativePath(sourceDirectory, targetPath).Replace('\\', '/');
         return relativePath + fragment;
+    }
+
+    static string ToSiteRelativeHref(string sitePath, string filePath, string href)
+    {
+        if (Uri.TryCreate(href, UriKind.Absolute, out Uri? uri) && uri.IsAbsoluteUri)
+            return href;
+
+        int fragmentIndex = href.IndexOf('#', StringComparison.Ordinal);
+        string path = fragmentIndex < 0 ? href : href[..fragmentIndex];
+        string fragment = fragmentIndex < 0 ? "" : href[fragmentIndex..];
+        string targetPath;
+
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            targetPath = filePath;
+        }
+        else if (path.StartsWith("/", StringComparison.Ordinal))
+        {
+            targetPath = Path.GetFullPath(Path.Combine(sitePath, path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)));
+        }
+        else
+        {
+            string sourceDirectory = Path.GetDirectoryName(filePath)!;
+            targetPath = Path.GetFullPath(Path.Combine(sourceDirectory, path.Replace('/', Path.DirectorySeparatorChar)));
+        }
+
+        return Path.GetRelativePath(sitePath, targetPath).Replace('\\', '/') + fragment;
     }
 
     static void InjectStylesheet(string sitePath, string filePath, IHtmlDocument document, string css, CssMode cssMode)

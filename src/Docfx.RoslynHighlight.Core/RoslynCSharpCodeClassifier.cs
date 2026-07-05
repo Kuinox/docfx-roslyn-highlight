@@ -264,7 +264,16 @@ public sealed class RoslynCSharpCodeClassifier : ICSharpCodeClassifier
             _ => null
         };
 
-        return documentableSymbol is null ? null : DocumentationCommentId.CreateDeclarationId(documentableSymbol);
+        return documentableSymbol is null ? null : NormalizeDocumentationCommentId(DocumentationCommentId.CreateDeclarationId(documentableSymbol));
+    }
+
+    static string? NormalizeDocumentationCommentId(string? documentationCommentId)
+    {
+        if (string.IsNullOrWhiteSpace(documentationCommentId))
+            return documentationCommentId;
+
+        int returnTypeIndex = documentationCommentId.LastIndexOf('~');
+        return returnTypeIndex < 0 ? documentationCommentId : documentationCommentId[..returnTypeIndex];
     }
 
     static string ClassifyNamedType(INamedTypeSymbol symbol) =>
