@@ -107,6 +107,7 @@ static class CommandLineApp
             IncludePatterns = includes,
             CssMode = cssMode,
             Theme = theme,
+            XrefMapPath = GetSingle(values, "xrefmap"),
             ReportPath = GetSingle(values, "report"),
             FailOnWarning = failOnWarning
         };
@@ -195,6 +196,7 @@ static class CommandLineApp
         writer.WriteLine("  --include <glob>          HTML glob. Can be repeated. Default: **/*.html");
         writer.WriteLine("  --css-mode <mode>         inject or external. Default: inject");
         writer.WriteLine("  --theme <theme>           auto, light, or dark. Default: auto");
+        writer.WriteLine("  --xrefmap <path>          Optional DocFX xrefmap.yml path. Default: <site>/xrefmap.yml when present");
         writer.WriteLine("  --report <path>           Optional JSON diagnostics report path.");
         writer.WriteLine("  --fail-on-warning <bool>  Return non-zero when warnings are produced. Default: false");
     }

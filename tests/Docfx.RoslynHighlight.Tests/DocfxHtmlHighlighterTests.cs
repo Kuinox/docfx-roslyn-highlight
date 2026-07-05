@@ -50,6 +50,155 @@ public sealed class DocfxHtmlHighlighterTests
     }
 
     [Fact]
+    public async Task HighlightAsync_LinksTokensFromXrefMapWithRelativeHref()
+    {
+        using TempDirectory temp = new();
+        string sitePath = System.IO.Path.Combine(temp.Path, "site");
+        string articlePath = System.IO.Path.Combine(sitePath, "articles", "reading");
+        Directory.CreateDirectory(articlePath);
+        string projectPath = CreateProjectFile(temp.Path);
+        string htmlPath = System.IO.Path.Combine(articlePath, "index.html");
+        string xrefMapPath = System.IO.Path.Combine(sitePath, "xrefmap.yml");
+        await File.WriteAllTextAsync(htmlPath, """
+            <html><head></head><body><pre><code class="lang-csharp">Widget widget;</code></pre></body></html>
+            """);
+        await File.WriteAllTextAsync(xrefMapPath, """
+            references:
+            - uid: Sample.Widget
+              href: api/Sample.Widget.html#Sample_Widget
+              commentId: T:Sample.Widget
+            """);
+
+        FakeClassifier classifier = new(source =>
+            new CSharpClassificationResult(
+            [
+                new ClassifiedToken(0, "Widget".Length, "class-name", "T:Sample.Widget")
+            ]));
+
+        DocfxHtmlHighlighter highlighter = new(new FakeClassifierFactory(classifier));
+        await highlighter.HighlightAsync(new HighlightOptions
+        {
+            SitePath = sitePath,
+            ProjectPath = projectPath
+        });
+
+        string html = await File.ReadAllTextAsync(htmlPath);
+
+        Assert.Contains("<a class=\"rh rh-symbol rh-class-name\" href=\"../../api/Sample.Widget.html#Sample_Widget\">Widget</a>", html);
+    }
+
+    [Fact]
+    public async Task HighlightAsync_LinksApiSignatureTokenFromContextUid()
+    {
+        using TempDirectory temp = new();
+        string sitePath = System.IO.Path.Combine(temp.Path, "site");
+        string apiPath = System.IO.Path.Combine(sitePath, "api");
+        Directory.CreateDirectory(apiPath);
+        string projectPath = CreateProjectFile(temp.Path);
+        string htmlPath = System.IO.Path.Combine(apiPath, "Sample.Widget.html");
+        await File.WriteAllTextAsync(htmlPath, """
+            <html><head></head><body>
+            <article data-uid="Sample.Widget">
+            <h3 data-uid="Sample.Widget.Run">Run()</h3>
+            <div><pre><code class="lang-csharp">public void Run()</code></pre></div>
+            </article>
+            </body></html>
+            """);
+        await File.WriteAllTextAsync(System.IO.Path.Combine(sitePath, "xrefmap.yml"), """
+            references:
+            - uid: Sample.Widget.Run
+              name: Run()
+              href: api/Sample.Widget.html#Sample_Widget_Run
+              commentId: M:Sample.Widget.Run
+            """);
+
+        FakeClassifier classifier = new(source =>
+            new CSharpClassificationResult(
+            [
+                new ClassifiedToken(source.IndexOf("Run", StringComparison.Ordinal), "Run".Length, "method-name")
+            ]));
+
+        DocfxHtmlHighlighter highlighter = new(new FakeClassifierFactory(classifier));
+        await highlighter.HighlightAsync(new HighlightOptions
+        {
+            SitePath = sitePath,
+            ProjectPath = projectPath
+        });
+
+        string html = await File.ReadAllTextAsync(htmlPath);
+
+        Assert.Contains("<a class=\"rh rh-symbol rh-method-name\" href=\"Sample.Widget.html#Sample_Widget_Run\">Run</a>", html);
+    }
+
+    [Fact]
+    public async Task HighlightAsync_LinksUnambiguousTypeNameFromXrefMap()
+    {
+        using TempDirectory temp = new();
+        string sitePath = System.IO.Path.Combine(temp.Path, "site");
+        Directory.CreateDirectory(sitePath);
+        string projectPath = CreateProjectFile(temp.Path);
+        string htmlPath = System.IO.Path.Combine(sitePath, "index.html");
+        await File.WriteAllTextAsync(htmlPath, """
+            <html><head></head><body><pre><code class="lang-csharp">Widget widget;</code></pre></body></html>
+            """);
+        await File.WriteAllTextAsync(System.IO.Path.Combine(sitePath, "xrefmap.yml"), """
+            references:
+            - uid: Sample.Widget
+              name: Widget
+              href: api/Sample.Widget.html
+              commentId: T:Sample.Widget
+            """);
+
+        FakeClassifier classifier = new(source =>
+            new CSharpClassificationResult(
+            [
+                new ClassifiedToken(0, "Widget".Length, "identifier")
+            ]));
+
+        DocfxHtmlHighlighter highlighter = new(new FakeClassifierFactory(classifier));
+        await highlighter.HighlightAsync(new HighlightOptions
+        {
+            SitePath = sitePath,
+            ProjectPath = projectPath
+        });
+
+        string html = await File.ReadAllTextAsync(htmlPath);
+
+        Assert.Contains("<a class=\"rh rh-symbol rh-identifier\" href=\"api/Sample.Widget.html\">Widget</a>", html);
+    }
+
+    [Fact]
+    public async Task HighlightAsync_KeepsSpanWhenXrefMapIsMissing()
+    {
+        using TempDirectory temp = new();
+        string sitePath = System.IO.Path.Combine(temp.Path, "site");
+        Directory.CreateDirectory(sitePath);
+        string projectPath = CreateProjectFile(temp.Path);
+        string htmlPath = System.IO.Path.Combine(sitePath, "index.html");
+        await File.WriteAllTextAsync(htmlPath, """
+            <html><head></head><body><pre><code class="lang-csharp">Widget widget;</code></pre></body></html>
+            """);
+
+        FakeClassifier classifier = new(source =>
+            new CSharpClassificationResult(
+            [
+                new ClassifiedToken(0, "Widget".Length, "class-name", "T:Sample.Widget")
+            ]));
+
+        DocfxHtmlHighlighter highlighter = new(new FakeClassifierFactory(classifier));
+        await highlighter.HighlightAsync(new HighlightOptions
+        {
+            SitePath = sitePath,
+            ProjectPath = projectPath
+        });
+
+        string html = await File.ReadAllTextAsync(htmlPath);
+
+        Assert.Contains("<span class=\"rh rh-class-name\">Widget</span>", html);
+        Assert.DoesNotContain("<a class=\"rh rh-symbol", html);
+    }
+
+    [Fact]
     public async Task HighlightAsync_WritesExternalCssWhenRequested()
     {
         using TempDirectory temp = new();
@@ -82,6 +231,7 @@ public sealed class DocfxHtmlHighlighterTests
         Assert.Contains("href=\"../docfx-roslyn-highlight.css\"", html);
         Assert.Contains(".rh-class-name", css);
         Assert.Contains("pre code.rh-code", css);
+        Assert.Contains("a.rh-symbol", css);
     }
 
     [Fact]

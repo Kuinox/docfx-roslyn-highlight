@@ -24,18 +24,38 @@ public static class SemanticHtmlRenderer
             AppendEncoded(builder, source[position..token.Start]);
 
             string text = source.Substring(token.Start, token.Length);
-            builder
-                .Append("<span class=\"rh rh-")
-                .Append(WebUtility.HtmlEncode(token.Classification))
-                .Append("\">");
-            AppendEncoded(builder, text);
-            builder.Append("</span>");
+            AppendToken(builder, token, text);
 
             position = token.Start + token.Length;
         }
 
         AppendEncoded(builder, source[position..]);
         return builder.ToString();
+    }
+
+    static void AppendToken(StringBuilder builder, ClassifiedToken token, string text)
+    {
+        string classification = WebUtility.HtmlEncode(token.Classification);
+
+        if (!string.IsNullOrWhiteSpace(token.Href))
+        {
+            builder
+                .Append("<a class=\"rh rh-symbol rh-")
+                .Append(classification)
+                .Append("\" href=\"")
+                .Append(WebUtility.HtmlEncode(token.Href))
+                .Append("\">");
+            AppendEncoded(builder, text);
+            builder.Append("</a>");
+            return;
+        }
+
+        builder
+            .Append("<span class=\"rh rh-")
+            .Append(classification)
+            .Append("\">");
+        AppendEncoded(builder, text);
+        builder.Append("</span>");
     }
 
     static void AppendEncoded(StringBuilder builder, string text) => builder.Append(WebUtility.HtmlEncode(text));

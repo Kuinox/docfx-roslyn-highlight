@@ -83,12 +83,10 @@ public sealed class RoslynCSharpCodeClassifier : ICSharpCodeClassifier
         AddTriviaClassifications(tokens, token.LeadingTrivia, candidate);
         AddTriviaClassifications(tokens, token.TrailingTrivia, candidate);
 
-        string? classification = ClassifyToken(token, semanticModel, cancellationToken);
-
-        if (classification is null)
+        if (!TryClassifyToken(token, semanticModel, cancellationToken, out string? classification, out string? documentationCommentId))
             return;
 
-        AddMapped(tokens, token.Span, classification, candidate);
+        AddMapped(tokens, token.Span, classification, documentationCommentId, candidate);
     }
 
     static void AddTriviaClassifications(List<ClassifiedToken> tokens, SyntaxTriviaList triviaList, SnippetCandidate candidate)
@@ -98,41 +96,74 @@ public sealed class RoslynCSharpCodeClassifier : ICSharpCodeClassifier
             if (!IsCommentTrivia(trivia.Kind()))
                 continue;
 
-            AddMapped(tokens, trivia.Span, "comment", candidate);
+            AddMapped(tokens, trivia.Span, "comment", null, candidate);
         }
     }
 
-    static string? ClassifyToken(SyntaxToken token, SemanticModel semanticModel, CancellationToken cancellationToken)
+    static bool TryClassifyToken(
+        SyntaxToken token,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken,
+        out string classification,
+        out string? documentationCommentId)
     {
+        documentationCommentId = null;
         SyntaxKind kind = token.Kind();
 
         if (kind == SyntaxKind.IdentifierToken && IsContextualKeyword(token.Text))
-            return "keyword";
+        {
+            classification = "keyword";
+            return true;
+        }
 
         if (kind == SyntaxKind.IdentifierToken)
-            return ClassifyIdentifier(token, semanticModel, cancellationToken);
+        {
+            classification = ClassifyIdentifier(token, semanticModel, cancellationToken, out documentationCommentId);
+            return true;
+        }
 
         if (kind == SyntaxKind.NumericLiteralToken)
-            return "number";
+        {
+            classification = "number";
+            return true;
+        }
 
         if (IsStringToken(kind))
-            return "string";
+        {
+            classification = "string";
+            return true;
+        }
 
         if (kind.ToString().EndsWith("Keyword", StringComparison.Ordinal))
-            return "keyword";
+        {
+            classification = "keyword";
+            return true;
+        }
 
         if (IsOperatorToken(token))
-            return "operator";
+        {
+            classification = "operator";
+            return true;
+        }
 
         if (IsPunctuationToken(token))
-            return "punctuation";
+        {
+            classification = "punctuation";
+            return true;
+        }
 
-        return null;
+        classification = "";
+        return false;
     }
 
-    static string ClassifyIdentifier(SyntaxToken token, SemanticModel semanticModel, CancellationToken cancellationToken)
+    static string ClassifyIdentifier(
+        SyntaxToken token,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken,
+        out string? documentationCommentId)
     {
         ISymbol? symbol = GetSymbol(token, semanticModel, cancellationToken);
+        documentationCommentId = GetDocumentationCommentId(symbol);
 
         return symbol switch
         {
@@ -153,25 +184,87 @@ public sealed class RoslynCSharpCodeClassifier : ICSharpCodeClassifier
     {
         SyntaxNode? node = token.Parent;
 
-        while (node is not null)
+        if (node is null)
+            return null;
+
+        ISymbol? declaredSymbol = GetDeclaredSymbol(token, semanticModel, cancellationToken);
+
+        if (declaredSymbol is not null)
+            return declaredSymbol;
+
+        if (TryGetInvocationSymbol(node, semanticModel, cancellationToken, out ISymbol? invocationSymbol))
+            return invocationSymbol;
+
+        SymbolInfo symbolInfo = semanticModel.GetSymbolInfo(node, cancellationToken);
+
+        if (symbolInfo.Symbol is not null)
+            return symbolInfo.Symbol;
+
+        return symbolInfo.CandidateSymbols.Length == 1 ? symbolInfo.CandidateSymbols[0] : null;
+    }
+
+    static ISymbol? GetDeclaredSymbol(
+        SyntaxToken token,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken)
+    {
+        SyntaxNode? declaration = token.Parent switch
         {
-            ISymbol? declaredSymbol = semanticModel.GetDeclaredSymbol(node, cancellationToken);
+            VariableDeclaratorSyntax variable when variable.Identifier == token => variable,
+            ParameterSyntax parameter when parameter.Identifier == token => parameter,
+            TypeDeclarationSyntax type when type.Identifier == token => type,
+            EnumDeclarationSyntax enumDeclaration when enumDeclaration.Identifier == token => enumDeclaration,
+            DelegateDeclarationSyntax delegateDeclaration when delegateDeclaration.Identifier == token => delegateDeclaration,
+            MethodDeclarationSyntax method when method.Identifier == token => method,
+            ConstructorDeclarationSyntax constructor when constructor.Identifier == token => constructor,
+            PropertyDeclarationSyntax property when property.Identifier == token => property,
+            EventDeclarationSyntax eventDeclaration when eventDeclaration.Identifier == token => eventDeclaration,
+            EnumMemberDeclarationSyntax enumMember when enumMember.Identifier == token => enumMember,
+            LocalFunctionStatementSyntax localFunction when localFunction.Identifier == token => localFunction,
+            TypeParameterSyntax typeParameter when typeParameter.Identifier == token => typeParameter,
+            _ => null
+        };
 
-            if (declaredSymbol is not null)
-                return declaredSymbol;
+        return declaration is null ? null : semanticModel.GetDeclaredSymbol(declaration, cancellationToken);
+    }
 
-            SymbolInfo symbolInfo = semanticModel.GetSymbolInfo(node, cancellationToken);
+    static bool TryGetInvocationSymbol(
+        SyntaxNode node,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken,
+        out ISymbol? symbol)
+    {
+        symbol = null;
+        InvocationExpressionSyntax? invocation = node.Parent switch
+        {
+            InvocationExpressionSyntax directInvocation => directInvocation,
+            MemberAccessExpressionSyntax memberAccess when memberAccess.Name == node => memberAccess.Parent as InvocationExpressionSyntax,
+            MemberBindingExpressionSyntax memberBinding when memberBinding.Name == node => memberBinding.Parent as InvocationExpressionSyntax,
+            _ => null
+        };
 
-            if (symbolInfo.Symbol is not null)
-                return symbolInfo.Symbol;
+        if (invocation is null)
+            return false;
 
-            if (node is MemberAccessExpressionSyntax or QualifiedNameSyntax)
-                return null;
+        SymbolInfo symbolInfo = semanticModel.GetSymbolInfo(invocation, cancellationToken);
+        symbol = symbolInfo.Symbol ?? (symbolInfo.CandidateSymbols.Length == 1 ? symbolInfo.CandidateSymbols[0] : null);
+        return symbol is not null;
+    }
 
-            node = node.Parent;
-        }
+    static string? GetDocumentationCommentId(ISymbol? symbol)
+    {
+        ISymbol? documentableSymbol = symbol switch
+        {
+            INamedTypeSymbol namedType => namedType.OriginalDefinition,
+            IMethodSymbol { MethodKind: MethodKind.ReducedExtension, ReducedFrom: not null } method => method.ReducedFrom.OriginalDefinition,
+            IMethodSymbol method => method.OriginalDefinition,
+            IPropertySymbol property => property.OriginalDefinition,
+            IFieldSymbol field => field.OriginalDefinition,
+            IEventSymbol eventSymbol => eventSymbol.OriginalDefinition,
+            _ => null
+        };
 
-        return null;
+        return documentableSymbol is null ? null : DocumentationCommentId.CreateDeclarationId(documentableSymbol);
     }
 
     static string ClassifyNamedType(INamedTypeSymbol symbol) =>
@@ -233,12 +326,17 @@ public sealed class RoslynCSharpCodeClassifier : ICSharpCodeClassifier
         return text.All(character => "{}[]();,.:".Contains(character, StringComparison.Ordinal));
     }
 
-    static void AddMapped(List<ClassifiedToken> tokens, TextSpan span, string classification, SnippetCandidate candidate)
+    static void AddMapped(
+        List<ClassifiedToken> tokens,
+        TextSpan span,
+        string classification,
+        string? documentationCommentId,
+        SnippetCandidate candidate)
     {
         if (!candidate.TryMap(span, out int start, out int length))
             return;
 
-        tokens.Add(new ClassifiedToken(start, length, classification));
+        tokens.Add(new ClassifiedToken(start, length, classification, documentationCommentId));
     }
 
     static IReadOnlyList<ClassifiedToken> Merge(List<ClassifiedToken> tokens)

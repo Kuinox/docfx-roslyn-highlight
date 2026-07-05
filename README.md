@@ -26,7 +26,7 @@ dotnet docfx docs/docfx.json
 docfx-roslyn-highlight html --site docs/_site --project src/MyLibrary/MyLibrary.csproj
 ```
 
-The command rewrites matching C# blocks in place. If a block cannot be classified, it is left unchanged and reported as a warning.
+The command rewrites matching C# blocks in place. If DocFX produced an `xrefmap.yml`, documented project symbols are linked to their generated API reference pages. If a block cannot be classified, it is left unchanged and reported as a warning.
 
 ## CLI
 
@@ -39,6 +39,7 @@ Options:
 - `--include <glob>`: HTML glob. Can be repeated. Default: `**/*.html`.
 - `--css-mode <mode>`: `inject` or `external`. Default: `inject`.
 - `--theme <theme>`: `auto`, `light`, or `dark`. Default: `auto`.
+- `--xrefmap <path>`: Optional DocFX xref map path. Default: `<site>/xrefmap.yml` when present.
 - `--report <path>`: Optional JSON diagnostics report path.
 - `--fail-on-warning <bool>`: Return non-zero when warnings are produced. Default: `false`.
 
@@ -55,6 +56,8 @@ The v1 classifier supports C# code blocks marked with DocFX-style classes such a
 - `rh-keyword`
 - `rh-string`
 - `rh-comment`
+
+When a classified token maps to a DocFX xref entry, the token is rendered as a link with `rh-symbol` while keeping its semantic color class.
 
 ## Build
 

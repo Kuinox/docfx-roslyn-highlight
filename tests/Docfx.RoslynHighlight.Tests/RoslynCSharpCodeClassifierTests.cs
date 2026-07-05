@@ -21,6 +21,9 @@ public sealed class RoslynCSharpCodeClassifierTests
         Assert.Contains(result.Tokens, token => IsToken(source, token, "Count", "property-name"));
         Assert.Contains(result.Tokens, token => IsToken(source, token, "widget", "local-name"));
         Assert.Contains(result.Tokens, token => IsToken(source, token, "var", "keyword"));
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "Widget", "class-name", "T:Sample.Widget"));
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "Run", "method-name", "M:Sample.Widget.Run"));
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "Count", "property-name", "P:Sample.Widget.Count"));
     }
 
     [Fact]
@@ -35,6 +38,47 @@ public sealed class RoslynCSharpCodeClassifierTests
 
         Assert.Contains(result.Tokens, token => IsToken(source, token, "Widget", "class-name"));
         Assert.Contains(result.Tokens, token => IsToken(source, token, "Value", "property-name"));
+    }
+
+    [Fact]
+    public async Task ClassifyAsync_UsesOriginalDefinitionsForGenericSymbols()
+    {
+        using AdhocWorkspace workspace = new();
+        Project project = CreateProject(workspace);
+        using RoslynCSharpCodeClassifier classifier = new(workspace, project);
+        string source = "Sample.Box<int> box = default; var value = box.Value;";
+
+        CSharpClassificationResult result = await classifier.ClassifyAsync(source);
+
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "Box", "class-name", "T:Sample.Box`1"));
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "Value", "property-name", "P:Sample.Box`1.Value"));
+    }
+
+    [Fact]
+    public async Task ClassifyAsync_UsesExactMethodOverloadDocumentationId()
+    {
+        using AdhocWorkspace workspace = new();
+        Project project = CreateProject(workspace);
+        using RoslynCSharpCodeClassifier classifier = new(workspace, project);
+        string source = "var widget = new Sample.Widget(); widget.Set(1); widget.Set(\"value\");";
+
+        CSharpClassificationResult result = await classifier.ClassifyAsync(source);
+
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "Set", "method-name", "M:Sample.Widget.Set(System.Int32)"));
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "Set", "method-name", "M:Sample.Widget.Set(System.String)"));
+    }
+
+    [Fact]
+    public async Task ClassifyAsync_ClassifiesConstructorDeclarations()
+    {
+        using AdhocWorkspace workspace = new();
+        Project project = CreateProject(workspace);
+        using RoslynCSharpCodeClassifier classifier = new(workspace, project);
+        string source = "namespace Sample; public sealed class SnippetCtor { public SnippetCtor() { } }";
+
+        CSharpClassificationResult result = await classifier.ClassifyAsync(source);
+
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "SnippetCtor", "method-name", "M:Sample.SnippetCtor.#ctor"));
     }
 
     [Fact]
@@ -67,6 +111,20 @@ public sealed class RoslynCSharpCodeClassifierTests
         Assert.DoesNotContain(result.Tokens, token => IsToken(source, token, "Metadata", "type-name"));
     }
 
+    [Fact]
+    public async Task ClassifyAsync_DoesNotUseAncestorParameterSymbolForTypeToken()
+    {
+        using AdhocWorkspace workspace = new();
+        Project project = CreateProject(workspace);
+        using RoslynCSharpCodeClassifier classifier = new(workspace, project);
+        string source = "public void Reset(IParquetReadSource source)";
+
+        CSharpClassificationResult result = await classifier.ClassifyAsync(source);
+
+        Assert.DoesNotContain(result.Tokens, token => IsToken(source, token, "IParquetReadSource", "parameter-name"));
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "source", "parameter-name"));
+    }
+
     static Project CreateProject(Workspace workspace)
     {
         ProjectId projectId = ProjectId.CreateNewId();
@@ -88,6 +146,19 @@ public sealed class RoslynCSharpCodeClassifierTests
                 public void Run()
                 {
                 }
+
+                public void Set(int value)
+                {
+                }
+
+                public void Set(string value)
+                {
+                }
+            }
+
+            public sealed class Box<T>
+            {
+                public T Value { get; }
             }
             """).Project;
     }
@@ -98,4 +169,13 @@ public sealed class RoslynCSharpCodeClassifierTests
             && token.Start >= 0
             && token.Start + token.Length <= source.Length
             && source.Substring(token.Start, token.Length) == text;
+
+    static bool IsToken(
+        string source,
+        ClassifiedToken token,
+        string text,
+        string classification,
+        string documentationCommentId) =>
+        IsToken(source, token, text, classification)
+            && token.DocumentationCommentId == documentationCommentId;
 }

@@ -42,6 +42,36 @@ public static class ThemeStylesheet
         code.rh-code .rh-local-name,
         code.rh-code .rh-parameter-name { color: var(--rh-local); }
         code.rh-code .rh-namespace-name { color: var(--rh-namespace); }
+        code.rh-code a.rh-symbol {
+          color: inherit;
+          text-decoration: none;
+        }
+        code.rh-code a.rh-symbol:hover,
+        code.rh-code a.rh-symbol:focus {
+          text-decoration: underline;
+        }
+        code.rh-code a.rh-symbol.rh-keyword { color: var(--rh-keyword); }
+        code.rh-code a.rh-symbol.rh-string { color: var(--rh-string); }
+        code.rh-code a.rh-symbol.rh-number { color: var(--rh-number); }
+        code.rh-code a.rh-symbol.rh-comment { color: var(--rh-comment); }
+        code.rh-code a.rh-symbol.rh-operator,
+        code.rh-code a.rh-symbol.rh-punctuation { color: var(--rh-punctuation); }
+        code.rh-code a.rh-symbol.rh-class-name,
+        code.rh-code a.rh-symbol.rh-struct-name,
+        code.rh-code a.rh-symbol.rh-interface-name,
+        code.rh-code a.rh-symbol.rh-enum-name,
+        code.rh-code a.rh-symbol.rh-delegate-name,
+        code.rh-code a.rh-symbol.rh-type-name { color: var(--rh-type); }
+        code.rh-code a.rh-symbol.rh-interface-name { color: var(--rh-interface); }
+        code.rh-code a.rh-symbol.rh-enum-name { color: var(--rh-enum); }
+        code.rh-code a.rh-symbol.rh-method-name,
+        code.rh-code a.rh-symbol.rh-extension-method-name { color: var(--rh-method); }
+        code.rh-code a.rh-symbol.rh-property-name,
+        code.rh-code a.rh-symbol.rh-field-name,
+        code.rh-code a.rh-symbol.rh-event-name { color: var(--rh-member); }
+        code.rh-code a.rh-symbol.rh-local-name,
+        code.rh-code a.rh-symbol.rh-parameter-name { color: var(--rh-local); }
+        code.rh-code a.rh-symbol.rh-namespace-name { color: var(--rh-namespace); }
 
         """;
 

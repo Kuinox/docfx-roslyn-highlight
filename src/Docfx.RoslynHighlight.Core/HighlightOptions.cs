@@ -14,6 +14,8 @@ public sealed class HighlightOptions
 
     public HighlightTheme Theme { get; init; } = HighlightTheme.Auto;
 
+    public string? XrefMapPath { get; init; }
+
     public string? ReportPath { get; init; }
 
     public bool FailOnWarning { get; init; }
