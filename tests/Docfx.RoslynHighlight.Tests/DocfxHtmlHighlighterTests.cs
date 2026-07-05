@@ -43,6 +43,8 @@ public sealed class DocfxHtmlHighlighterTests
         Assert.Equal(0, report.BlocksFailed);
         Assert.Equal(1, report.FilesChanged);
         Assert.Contains("rh-class-name", html);
+        Assert.Contains("nohighlight", html);
+        Assert.Contains("data-highlighted=\"yes\"", html);
         Assert.Contains("docfx-roslyn-highlight-style", html);
         Assert.Contains("lang-json", html);
     }
