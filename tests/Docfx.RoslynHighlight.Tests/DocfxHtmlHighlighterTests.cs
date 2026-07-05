@@ -43,7 +43,6 @@ public sealed class DocfxHtmlHighlighterTests
         Assert.Equal(0, report.BlocksFailed);
         Assert.Equal(1, report.FilesChanged);
         Assert.Contains("rh-class-name", html);
-        Assert.Contains("hljs", html);
         Assert.Contains("nohighlight", html);
         Assert.Contains("data-highlighted=\"yes\"", html);
         Assert.Contains("docfx-roslyn-highlight-style", html);
@@ -82,6 +81,39 @@ public sealed class DocfxHtmlHighlighterTests
 
         Assert.Contains("href=\"../docfx-roslyn-highlight.css\"", html);
         Assert.Contains(".rh-class-name", css);
+        Assert.Contains("pre code.rh-code", css);
+    }
+
+    [Fact]
+    public async Task HighlightAsync_RemovesHighlightJsClassFromProcessedBlocks()
+    {
+        using TempDirectory temp = new();
+        string sitePath = System.IO.Path.Combine(temp.Path, "site");
+        Directory.CreateDirectory(sitePath);
+        string projectPath = CreateProjectFile(temp.Path);
+        string htmlPath = System.IO.Path.Combine(sitePath, "index.html");
+        await File.WriteAllTextAsync(htmlPath, """
+            <html><head></head><body><pre><code class="lang-csharp hljs">Widget value;</code></pre></body></html>
+            """);
+
+        FakeClassifier classifier = new(source =>
+            new CSharpClassificationResult(
+            [
+                new ClassifiedToken(0, "Widget".Length, "class-name")
+            ]));
+
+        DocfxHtmlHighlighter highlighter = new(new FakeClassifierFactory(classifier));
+        await highlighter.HighlightAsync(new HighlightOptions
+        {
+            SitePath = sitePath,
+            ProjectPath = projectPath
+        });
+
+        string html = await File.ReadAllTextAsync(htmlPath);
+
+        Assert.Contains("rh-code", html);
+        Assert.Contains("nohighlight", html);
+        Assert.DoesNotContain("hljs", html);
     }
 
     [Fact]

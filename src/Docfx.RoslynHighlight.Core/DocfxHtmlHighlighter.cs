@@ -161,8 +161,8 @@ public sealed class DocfxHtmlHighlighter
                 string source = codeBlock.TextContent;
                 CSharpClassificationResult classification = await classifier.ClassifyAsync(source, cancellationToken);
                 codeBlock.InnerHtml = SemanticHtmlRenderer.Render(source, classification.Tokens);
+                codeBlock.ClassList.Remove("hljs");
                 codeBlock.ClassList.Add("rh-code");
-                codeBlock.ClassList.Add("hljs");
                 codeBlock.ClassList.Add("nohighlight");
                 codeBlock.SetAttribute("data-highlighted", "yes");
                 result.ProcessedBlocks++;

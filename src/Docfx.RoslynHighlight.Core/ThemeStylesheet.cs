@@ -11,6 +11,15 @@ public static class ThemeStylesheet
         };
 
     const string BaseStyles = """
+        pre code.rh-code {
+          display: block;
+          overflow-x: auto;
+          padding: 1em;
+        }
+        code.rh-code {
+          background: var(--rh-background);
+          color: var(--rh-foreground);
+        }
         code.rh-code .rh-keyword { color: var(--rh-keyword); }
         code.rh-code .rh-string { color: var(--rh-string); }
         code.rh-code .rh-number { color: var(--rh-number); }
@@ -38,6 +47,8 @@ public static class ThemeStylesheet
 
     const string LightVariables = """
         :root {
+          --rh-background: #f5f5f5;
+          --rh-foreground: #000000;
           --rh-keyword: #0000ff;
           --rh-string: #a31515;
           --rh-number: #098658;
@@ -56,6 +67,8 @@ public static class ThemeStylesheet
 
     const string DarkVariables = """
         :root {
+          --rh-background: #1e1e1e;
+          --rh-foreground: #dcdcdc;
           --rh-keyword: #569cd6;
           --rh-string: #ce9178;
           --rh-number: #b5cea8;
@@ -73,8 +86,26 @@ public static class ThemeStylesheet
         """;
 
     const string AutoDarkVariables = """
+        [data-bs-theme="dark"] {
+          --rh-background: #1e1e1e;
+          --rh-foreground: #dcdcdc;
+          --rh-keyword: #569cd6;
+          --rh-string: #ce9178;
+          --rh-number: #b5cea8;
+          --rh-comment: #6a9955;
+          --rh-punctuation: #d4d4d4;
+          --rh-type: #4ec9b0;
+          --rh-interface: #b8d7a3;
+          --rh-enum: #b8d7a3;
+          --rh-method: #dcdcaa;
+          --rh-member: #9cdcfe;
+          --rh-local: #d4d4d4;
+          --rh-namespace: #4ec9b0;
+        }
         @media (prefers-color-scheme: dark) {
-          :root {
+          :root:not([data-bs-theme="light"]) {
+            --rh-background: #1e1e1e;
+            --rh-foreground: #dcdcdc;
             --rh-keyword: #569cd6;
             --rh-string: #ce9178;
             --rh-number: #b5cea8;
