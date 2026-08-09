@@ -43,9 +43,9 @@ public sealed class RoslynCSharpCodeClassifier : ICSharpCodeClassifier
     {
         SnippetCandidate[] candidates =
         [
-            SnippetCandidate.FromSource(source),
-            SnippetCandidate.FromMethodBody(source),
-            SnippetCandidate.FromTypeBody(source)
+            SnippetCandidate.FromMethodBody(source, project.DefaultNamespace),
+            SnippetCandidate.FromTypeBody(source, project.DefaultNamespace),
+            SnippetCandidate.FromSource(source)
         ];
 
         SnippetCandidate best = candidates[0];

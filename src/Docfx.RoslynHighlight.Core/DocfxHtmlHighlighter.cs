@@ -157,8 +157,9 @@ public sealed class DocfxHtmlHighlighter
         foreach (IElement codeBlock in codeBlocks)
         {
             string? language = CodeBlockLanguage.Detect(codeBlock);
+            bool isInvisibleContext = CodeBlockLanguage.IsInvisibleCSharp(language);
 
-            if (!CodeBlockLanguage.IsCSharp(language))
+            if (!CodeBlockLanguage.IsCSharp(language) && !isInvisibleContext)
             {
                 result.SkippedBlocks++;
                 result.Blocks.Add(new CodeBlockHighlightResult
@@ -167,6 +168,24 @@ public sealed class DocfxHtmlHighlighter
                     Language = language,
                     Status = CodeBlockStatus.Skipped,
                     Reason = "The code block is not C#."
+                });
+                continue;
+            }
+
+            if (isInvisibleContext)
+            {
+                string source = codeBlock.TextContent;
+                if (usePageContext)
+                    pageContext = AppendPageContext(pageContext, source);
+                codeBlock.ParentElement?.Remove();
+                result.ProcessedBlocks++;
+                processedAny = true;
+                result.Blocks.Add(new CodeBlockHighlightResult
+                {
+                    Index = index++,
+                    Language = language,
+                    Status = CodeBlockStatus.Processed,
+                    Reason = "Added as invisible semantic context."
                 });
                 continue;
             }

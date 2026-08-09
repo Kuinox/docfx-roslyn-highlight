@@ -27,6 +27,20 @@ public sealed class RoslynCSharpCodeClassifierTests
     }
 
     [Fact]
+    public async Task ClassifyAsync_UsesProjectDefaultNamespaceForStatementSnippets()
+    {
+        using AdhocWorkspace workspace = new();
+        Project project = CreateProject(workspace);
+        using RoslynCSharpCodeClassifier classifier = new(workspace, project);
+        string source = "var widget = new Widget(); widget.Run();";
+
+        CSharpClassificationResult result = await classifier.ClassifyAsync(source);
+
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "Widget", "class-name"));
+        Assert.Contains(result.Tokens, token => IsToken(source, token, "Run", "method-name"));
+    }
+
+    [Fact]
     public async Task ClassifyAsync_WrapsMemberSnippets()
     {
         using AdhocWorkspace workspace = new();
@@ -157,6 +171,7 @@ public sealed class RoslynCSharpCodeClassifierTests
         ProjectId projectId = ProjectId.CreateNewId();
         Solution solution = workspace.CurrentSolution
             .AddProject(projectId, "SampleProject", "SampleProject", LanguageNames.CSharp)
+            .WithProjectDefaultNamespace(projectId, "Sample")
             .WithProjectCompilationOptions(projectId, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
             .WithProjectParseOptions(projectId, new CSharpParseOptions(LanguageVersion.Preview))
             .AddMetadataReference(projectId, MetadataReference.CreateFromFile(typeof(object).Assembly.Location))

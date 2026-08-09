@@ -180,6 +180,46 @@ public sealed class DocfxHtmlHighlighterTests
     }
 
     [Fact]
+    public async Task HighlightAsync_UsesAndRemovesInvisibleCSharpContext()
+    {
+        using TempDirectory temp = new();
+        string sitePath = System.IO.Path.Combine(temp.Path, "site");
+        Directory.CreateDirectory(sitePath);
+        string projectPath = CreateProjectFile(temp.Path);
+        string htmlPath = System.IO.Path.Combine(sitePath, "index.html");
+        await File.WriteAllTextAsync(htmlPath, """
+            <html><head></head><body>
+            <pre><code class="lang-csharp-invisible">var reader = new Reader();</code></pre>
+            <pre><code class="lang-csharp">var metadata = reader.Metadata;</code></pre>
+            </body></html>
+            """);
+
+        FakeClassifier classifier = new(source =>
+        {
+            Assert.Contains("var reader = new Reader();", source);
+            int start = source.LastIndexOf("Metadata", StringComparison.Ordinal);
+            return new CSharpClassificationResult(
+            [
+                new ClassifiedToken(start, "Metadata".Length, "property-name")
+            ]);
+        });
+
+        DocfxHtmlHighlighter highlighter = new(new FakeClassifierFactory(classifier));
+        HighlightReport report = await highlighter.HighlightAsync(new HighlightOptions
+        {
+            SitePath = sitePath,
+            ProjectPath = projectPath
+        });
+
+        string html = await File.ReadAllTextAsync(htmlPath);
+
+        Assert.Equal(2, report.BlocksProcessed);
+        Assert.DoesNotContain("new Reader", html);
+        Assert.DoesNotContain("csharp-invisible", html);
+        Assert.Contains("rh-property-name", html);
+    }
+
+    [Fact]
     public async Task HighlightAsync_LinksUnambiguousTypeNameFromXrefMap()
     {
         using TempDirectory temp = new();

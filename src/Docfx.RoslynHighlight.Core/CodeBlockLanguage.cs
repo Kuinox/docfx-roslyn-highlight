@@ -24,4 +24,7 @@ static class CodeBlockLanguage
     }
 
     public static bool IsCSharp(string? language) => language is "csharp" or "cs";
+
+    public static bool IsInvisibleCSharp(string? language) =>
+        language is "csharp-invisible" or "cs-invisible";
 }

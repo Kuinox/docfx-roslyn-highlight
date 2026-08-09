@@ -19,17 +19,24 @@ sealed class SnippetCandidate
 
     public static SnippetCandidate FromSource(string source) => new(source, 0, source.Length);
 
-    public static SnippetCandidate FromMethodBody(string source)
+    public static SnippetCandidate FromMethodBody(string source, string? defaultNamespace)
     {
-        const string prefix = "internal static class __DocfxRoslynHighlightSnippetHost { static void M() {\n";
-        const string suffix = "\n} }";
+        string namespacePrefix = string.IsNullOrWhiteSpace(defaultNamespace)
+            ? ""
+            : $"namespace {defaultNamespace} {{ ";
+        string prefix = namespacePrefix +
+            "internal static class __DocfxRoslynHighlightSnippetHost { static void M() {\n";
+        string suffix = "\n} }" + (namespacePrefix.Length == 0 ? "" : " }");
         return new SnippetCandidate(prefix + source + suffix, prefix.Length, source.Length);
     }
 
-    public static SnippetCandidate FromTypeBody(string source)
+    public static SnippetCandidate FromTypeBody(string source, string? defaultNamespace)
     {
-        const string prefix = "internal static class __DocfxRoslynHighlightSnippetHost {\n";
-        const string suffix = "\n}";
+        string namespacePrefix = string.IsNullOrWhiteSpace(defaultNamespace)
+            ? ""
+            : $"namespace {defaultNamespace} {{ ";
+        string prefix = namespacePrefix + "internal static class __DocfxRoslynHighlightSnippetHost {\n";
+        string suffix = "\n}" + (namespacePrefix.Length == 0 ? "" : " }");
         return new SnippetCandidate(prefix + source + suffix, prefix.Length, source.Length);
     }
 

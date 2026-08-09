@@ -30,6 +30,16 @@ The command rewrites matching C# blocks in place. If DocFX produced an `xrefmap.
 
 On conceptual pages, earlier C# blocks on the same page are used as semantic context for later blocks. This lets progressive documentation examples keep setup code in one block while still highlighting and linking member calls in following blocks.
 
+Use a `csharp-invisible` fence for setup that should contribute semantic context without appearing in the rendered page:
+
+````markdown
+```csharp-invisible
+IService service = CreateService();
+```
+````
+
+The post-processor removes the block after adding its source to the context for later C# blocks.
+
 ## CLI
 
 ```text
